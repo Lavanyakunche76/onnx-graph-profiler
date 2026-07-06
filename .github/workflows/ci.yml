@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install onnx onnxruntime
+
+      - name: Build ONNX test model
+        run: python3 src/build_model.py
+
+      - name: Inspect graph structure
+        run: python3 src/inspect_graph.py --model models/convnet.onnx
+
+      - name: Stage ONNX Runtime shared library
+        run: |
+          mkdir -p lib
+          ORT_LIB=$(python3 -c "import onnxruntime, glob, os; print(glob.glob(os.path.join(os.path.dirname(onnxruntime.__file__), 'capi', 'libonnxruntime.so*'))[0])")
+          cp "$ORT_LIB" lib/libonnxruntime.so
+          ln -sf libonnxruntime.so lib/libonnxruntime.so.1
+
+      - name: Build C++ profiler
+        run: make all
+
+      - name: Run profiler
+        run: ./build/profile_graph --model models/convnet.onnx --runs 20
+
+      - name: Run test suite
+        run: python3 tests/test_pipeline.py
